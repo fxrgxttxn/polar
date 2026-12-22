@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncGenerator, Sequence
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, Query
@@ -14,6 +15,7 @@ from polar.customer.schemas.customer import (
     CustomerExportParams,
     CustomerGrowthParams,
     CustomerListParams,
+    CustomerRenewingParams,
     CustomerTopParams,
 )
 from polar.exceptions import ResourceNotFound
@@ -53,6 +55,8 @@ from .schemas.state import CustomerState
 from .service import customer as customer_service
 
 _CustomerAdapter: TypeAdapter[CustomerSchema] = TypeAdapter(CustomerSchema)
+
+RENEWAL_WINDOW = timedelta(days=7)
 
 # Bound before the `list` endpoint function below shadows the builtin
 TopCustomerList = list[TopCustomer]
@@ -179,6 +183,37 @@ async def export(
             )
 
     return CSVStreamingResponse(create_csv(), "polar-customers.csv")
+
+
+@router.get(
+    "/renewing",
+    summary="List Renewing Customers",
+    response_model=ListResource[CustomerSchema],
+    tags=[APITag.private],
+)
+async def list_renewing(
+    filters: Annotated[CustomerRenewingParams, Query()],
+    auth_subject: auth.CustomerRead,
+    pagination: PaginationParamsQuery,
+    session: AsyncReadSession = Depends(get_db_read_session),
+) -> ListResource[CustomerSchema]:
+    """List customers whose subscription renews in the next 7 days."""
+    results, count = await customer_service.list_renewing(
+        session,
+        auth_subject,
+        organization_id=filters.organization_id,
+        within=RENEWAL_WINDOW,
+        pagination=pagination,
+    )
+
+    return ListResource.from_paginated_results(
+        [
+            _CustomerAdapter.validate_python(result, from_attributes=True)
+            for result in results
+        ],
+        count,
+        pagination,
+    )
 
 
 @router.get(

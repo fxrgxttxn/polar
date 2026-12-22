@@ -387,6 +387,12 @@ class CustomerExportParams(QuerySchema):
     )
 
 
+class CustomerRenewingParams(QuerySchema):
+    organization_id: OrganizationID = Field(
+        description="The organization ID to list renewing customers for."
+    )
+
+
 class CustomerGrowthParams(QuerySchema):
     organization_id: OrganizationID = Field(
         description="The organization ID to compute growth for."
