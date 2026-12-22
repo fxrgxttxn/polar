@@ -45,7 +45,11 @@ from polar.email.deduplication import (
     subscription_renewal_reminder_key,
     subscription_trial_conversion_reminder_key,
 )
-from polar.email.schemas import EmailAdapter, EmailTemplate
+from polar.email.schemas import (
+    EmailAdapter,
+    EmailTemplate,
+    NotificationSubscriptionCancellationEmail,
+)
 from polar.email.sender import enqueue_email_template
 from polar.enums import (
     PaymentMode,
@@ -150,6 +154,9 @@ from polar.product.repository import ProductRepository
 from polar.product.service import product as product_service
 from polar.redis import Redis
 from polar.trial_redemption.service import trial_redemption as trial_redemption_service
+from polar.user_organization.service import (
+    user_organization as user_organization_service,
+)
 from polar.webhook.service import webhook as webhook_service
 from polar.worker import enqueue_job, make_bulk_job_delay_calculator
 
@@ -4556,6 +4563,9 @@ class SubscriptionService:
 
         if became_canceled and customer_initiated:
             await self._send_cancellation_notification(session, subscription)
+            enqueue_job(
+                "subscription.notify_organization_of_cancellation", subscription.id
+            )
 
         if became_canceled or (became_revoked and previous_is_canceled):
             await self._on_subscription_canceled(
@@ -4889,34 +4899,54 @@ class SubscriptionService:
             ),
         )
 
-    async def _send_cancellation_notification(
+    async def _build_cancellation_payload(
         self, session: AsyncSession, subscription: Subscription
-    ) -> None:
+    ) -> MaintainerSubscriptionCancellationNotificationPayload:
         product_repository = ProductRepository.from_session(session)
         product = await product_repository.get_by_id(subscription.product_id)
         assert product is not None
         organization = subscription.organization
 
+        return MaintainerSubscriptionCancellationNotificationPayload(
+            subscriber_name=subscription.customer.display_name,
+            subscriber_email=subscription.customer.email,
+            product_name=product.name,
+            organization_name=organization.display_name,
+            organization_slug=organization.dashboard_slug,
+            subscription_id=str(subscription.id),
+            cancellation_reason=subscription.customer_cancellation_reason,
+            cancellation_comment=subscription.customer_cancellation_comment,
+            cancel_at_period_end=subscription.cancel_at_period_end,
+            ends_at=subscription.ends_at,
+        )
+
+    async def _send_cancellation_notification(
+        self, session: AsyncSession, subscription: Subscription
+    ) -> None:
         await notifications_service.send_to_org_members(
             session,
-            org_id=organization.id,
+            org_id=subscription.organization_id,
             is_free_product=all(price.is_free for price in subscription.prices),
             notif=PartialNotification(
                 type=NotificationType.maintainer_subscription_cancellation,
-                payload=MaintainerSubscriptionCancellationNotificationPayload(
-                    subscriber_name=subscription.customer.display_name,
-                    subscriber_email=subscription.customer.email,
-                    product_name=product.name,
-                    organization_name=organization.display_name,
-                    organization_slug=organization.dashboard_slug,
-                    subscription_id=str(subscription.id),
-                    cancellation_reason=subscription.customer_cancellation_reason,
-                    cancellation_comment=subscription.customer_cancellation_comment,
-                    cancel_at_period_end=subscription.cancel_at_period_end,
-                    ends_at=subscription.ends_at,
-                ),
+                payload=await self._build_cancellation_payload(session, subscription),
             ),
         )
+
+    async def send_cancellation_emails_to_org_members(
+        self, session: AsyncSession, subscription: Subscription
+    ) -> None:
+        payload = await self._build_cancellation_payload(session, subscription)
+        members = await user_organization_service.list_by_org(
+            session, subscription.organization_id
+        )
+
+        for member in members:
+            enqueue_email_template(
+                NotificationSubscriptionCancellationEmail(props=payload),
+                to_email_addr=member.user.email,
+                subject=payload.subject(),
+            )
 
     async def send_new_subscription_notification(
         self,
