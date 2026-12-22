@@ -223,6 +223,27 @@ async def subscription_cancel_customer(
 
 
 @actor(
+    actor_name="subscription.notify_organization_of_cancellation",
+    priority=TaskPriority.LOW,
+)
+async def subscription_notify_organization_of_cancellation(
+    subscription_id: Annotated[uuid.UUID, LoggableField],
+) -> None:
+    session = SQLAlchemyMiddleware.get()
+    repository = SubscriptionRepository.from_session(session)
+    subscription = await repository.get_by_id(
+        subscription_id,
+        options=repository.get_eager_options(),
+    )
+    if subscription is None:
+        raise SubscriptionDoesNotExist(subscription_id)
+
+    await subscription_service.send_cancellation_emails_to_org_members(
+        session, subscription
+    )
+
+
+@actor(
     actor_name="subscription.resume",
     priority=TaskPriority.MEDIUM,
 )
