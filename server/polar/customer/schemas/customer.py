@@ -407,3 +407,9 @@ class CustomerTopParams(QuerySchema):
         None, description="Only count orders created before this timestamp."
     )
     limit: int = Field(10, ge=1, le=50, description="How many customers to rank.")
+
+
+class CustomerRenewingParams(QuerySchema):
+    organization_id: OrganizationID = Field(
+        description="The organization ID to list renewing customers for."
+    )

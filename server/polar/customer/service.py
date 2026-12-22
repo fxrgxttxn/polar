@@ -192,6 +192,34 @@ class CustomerService:
             organization_id, start=start, end=end, limit=limit
         )
 
+    async def list_renewing_soon(
+        self,
+        session: AsyncReadSession,
+        auth_subject: AuthSubject[Platform | User | Organization],
+        *,
+        organization_id: uuid.UUID,
+        pagination: PaginationParams,
+    ) -> tuple[Sequence[Customer], int]:
+        await assert_organization_permission(
+            session,
+            auth_subject,
+            organization_id,
+            OrganizationPermission.customers_read,
+        )
+        repository = CustomerRepository.from_session(session)
+        now = utc_now()
+        statement = (
+            repository.get_base_statement()
+            .where(
+                Customer.organization_id == organization_id,
+                repository.get_renewing_within_clause(now, now + timedelta(days=7)),
+            )
+            .order_by(Customer.created_at.desc())
+        )
+        return await repository.paginate(
+            statement, limit=pagination.limit, page=pagination.page
+        )
+
     async def get(
         self,
         session: AsyncReadSession,

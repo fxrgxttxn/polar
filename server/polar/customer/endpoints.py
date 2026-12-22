@@ -14,6 +14,7 @@ from polar.customer.schemas.customer import (
     CustomerExportParams,
     CustomerGrowthParams,
     CustomerListParams,
+    CustomerRenewingParams,
     CustomerTopParams,
 )
 from polar.exceptions import ResourceNotFound
@@ -242,6 +243,36 @@ async def top(
         )
         for customer, order_count, net_revenue in ranked
     ]
+
+
+@router.get(
+    "/renewing",
+    summary="List Renewing Customers",
+    response_model=ListResource[CustomerSchema],
+    tags=[APITag.private],
+)
+async def list_renewing(
+    filters: Annotated[CustomerRenewingParams, Query()],
+    auth_subject: auth.CustomerRead,
+    pagination: PaginationParamsQuery,
+    session: AsyncReadSession = Depends(get_db_read_session),
+) -> ListResource[CustomerSchema]:
+    """List customers with a subscription renewing in the next 7 days."""
+    results, count = await customer_service.list_renewing_soon(
+        session,
+        auth_subject,
+        organization_id=filters.organization_id,
+        pagination=pagination,
+    )
+
+    return ListResource.from_paginated_results(
+        [
+            _CustomerAdapter.validate_python(result, from_attributes=True)
+            for result in results
+        ],
+        count,
+        pagination,
+    )
 
 
 @router.get(

@@ -416,6 +416,83 @@ class TestCustomerGrowth:
 
 
 @pytest.mark.anyio
+class TestListRenewingCustomers:
+    async def test_anonymous(
+        self, client: AsyncClient, organization: Organization
+    ) -> None:
+        response = await client.get(
+            "/v1/customers/renewing", params={"organization_id": str(organization.id)}
+        )
+
+        assert response.status_code == 401
+
+    @pytest.mark.auth
+    async def test_not_member(
+        self,
+        client: AsyncClient,
+        organization_second: Organization,
+        user_organization: UserOrganization,
+    ) -> None:
+        response = await client.get(
+            "/v1/customers/renewing",
+            params={"organization_id": str(organization_second.id)},
+        )
+
+        assert response.status_code == 403
+
+    @pytest.mark.auth
+    async def test_only_subscriptions_renewing_within_seven_days(
+        self,
+        save_fixture: SaveFixture,
+        client: AsyncClient,
+        organization: Organization,
+        user_organization: UserOrganization,
+        product: Product,
+    ) -> None:
+        now = utc_now()
+        renewing = await create_customer(
+            save_fixture, organization=organization, email="renewing@example.com"
+        )
+        far_renewal = await create_customer(
+            save_fixture, organization=organization, email="far@example.com"
+        )
+        canceling = await create_customer(
+            save_fixture, organization=organization, email="canceling@example.com"
+        )
+        await create_subscription(
+            save_fixture,
+            product=product,
+            customer=renewing,
+            status=SubscriptionStatus.active,
+            current_period_end=now + timedelta(days=3),
+        )
+        await create_subscription(
+            save_fixture,
+            product=product,
+            customer=far_renewal,
+            status=SubscriptionStatus.active,
+            current_period_end=now + timedelta(days=30),
+        )
+        await create_subscription(
+            save_fixture,
+            product=product,
+            customer=canceling,
+            status=SubscriptionStatus.active,
+            current_period_end=now + timedelta(days=3),
+            cancel_at_period_end=True,
+        )
+
+        response = await client.get(
+            "/v1/customers/renewing", params={"organization_id": str(organization.id)}
+        )
+
+        assert response.status_code == 200
+        json = response.json()
+        assert json["pagination"]["total_count"] == 1
+        assert [item["id"] for item in json["items"]] == [str(renewing.id)]
+
+
+@pytest.mark.anyio
 class TestTopCustomers:
     async def test_anonymous(
         self, client: AsyncClient, organization: Organization
