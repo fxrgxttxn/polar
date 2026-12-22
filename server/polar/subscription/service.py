@@ -4555,7 +4555,7 @@ class SubscriptionService:
             await self._on_subscription_past_due(session, subscription)
 
         if became_canceled and customer_initiated:
-            await self._send_cancellation_notification(session, subscription)
+            enqueue_job("subscription.send_cancellation_notification", subscription.id)
 
         if became_canceled or (became_revoked and previous_is_canceled):
             await self._on_subscription_canceled(
@@ -4889,7 +4889,7 @@ class SubscriptionService:
             ),
         )
 
-    async def _send_cancellation_notification(
+    async def send_cancellation_notification(
         self, session: AsyncSession, subscription: Subscription
     ) -> None:
         product_repository = ProductRepository.from_session(session)
