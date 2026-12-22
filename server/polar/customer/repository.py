@@ -553,6 +553,26 @@ class CustomerRepository(
         )
         return subscription_exists if active else ~subscription_exists
 
+    def get_renewing_within_clause(
+        self, start: datetime, end: datetime
+    ) -> ColumnElement[bool]:
+        """
+        Return a clause matching customers with a billable subscription
+        that renews between `start` and `end`, i.e. not set to cancel at period end.
+        """
+        renewing_subscription_exists = (
+            select(Subscription.id)
+            .where(
+                Subscription.customer_id == Customer.id,
+                Subscription.status.in_(SubscriptionStatus.billable_statuses()),
+                Subscription.cancel_at_period_end.is_(False),
+                Subscription.current_period_end.between(start, end),
+                Subscription.deleted_at.is_(None),
+            )
+            .exists()
+        )
+        return renewing_subscription_exists
+
     async def increment_invoice_next_number(self, customer_id: UUID) -> int:
         """
         Atomically increment invoice_next_number and return the value before increment.
