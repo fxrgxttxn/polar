@@ -13475,6 +13475,7 @@ class TestCancellationNotification:
         product: Product,
         customer: Customer,
     ) -> None:
+        enqueue_job_mock = mocker.patch("polar.subscription.service.enqueue_job")
         send_to_org_members_mock = mocker.patch(
             "polar.subscription.service.notifications_service.send_to_org_members"
         )
@@ -13492,6 +13493,14 @@ class TestCancellationNotification:
                 customer_reason=CustomerCancellationReason.too_expensive,
                 customer_comment="Too pricey for us",
             )
+
+        enqueue_job_mock.assert_any_call(
+            "subscription.send_cancellation_notification", subscription.id
+        )
+
+        await subscription_service.send_cancellation_notification(
+            session, subscription
+        )
 
         [payload] = _cancellation_payloads(send_to_org_members_mock)
         assert payload.subject() == (
@@ -13511,6 +13520,7 @@ class TestCancellationNotification:
         product: Product,
         customer: Customer,
     ) -> None:
+        enqueue_job_mock = mocker.patch("polar.subscription.service.enqueue_job")
         send_to_org_members_mock = mocker.patch(
             "polar.subscription.service.notifications_service.send_to_org_members"
         )
@@ -13522,6 +13532,14 @@ class TestCancellationNotification:
             session, subscription, subscription_service, customer_initiated=True
         ) as ctx:
             await subscription_service.revoke(session, ctx, subscription)
+
+        enqueue_job_mock.assert_any_call(
+            "subscription.send_cancellation_notification", subscription.id
+        )
+
+        await subscription_service.send_cancellation_notification(
+            session, subscription
+        )
 
         [payload] = _cancellation_payloads(send_to_org_members_mock)
         assert payload.cancellation_reason is None
@@ -13537,9 +13555,7 @@ class TestCancellationNotification:
         product: Product,
         customer: Customer,
     ) -> None:
-        send_to_org_members_mock = mocker.patch(
-            "polar.subscription.service.notifications_service.send_to_org_members"
-        )
+        enqueue_job_mock = mocker.patch("polar.subscription.service.enqueue_job")
         subscription = await create_canceled_subscription(
             save_fixture,
             product=product,
@@ -13552,7 +13568,10 @@ class TestCancellationNotification:
         ) as ctx:
             await subscription_service.revoke(session, ctx, subscription)
 
-        assert _cancellation_payloads(send_to_org_members_mock) == []
+        assert (
+            mocker.call("subscription.send_cancellation_notification", subscription.id)
+            not in enqueue_job_mock.call_args_list
+        )
 
     async def test_not_customer_initiated(
         self,
@@ -13563,9 +13582,7 @@ class TestCancellationNotification:
         product: Product,
         customer: Customer,
     ) -> None:
-        send_to_org_members_mock = mocker.patch(
-            "polar.subscription.service.notifications_service.send_to_org_members"
-        )
+        enqueue_job_mock = mocker.patch("polar.subscription.service.enqueue_job")
         subscription = await create_active_subscription(
             save_fixture, product=product, customer=customer
         )
@@ -13575,4 +13592,7 @@ class TestCancellationNotification:
         ) as ctx:
             await subscription_service.revoke(session, ctx, subscription)
 
-        assert _cancellation_payloads(send_to_org_members_mock) == []
+        assert (
+            mocker.call("subscription.send_cancellation_notification", subscription.id)
+            not in enqueue_job_mock.call_args_list
+        )

@@ -372,6 +372,31 @@ async def send_trial_conversion_reminder(
 
 
 @actor(
+    actor_name="subscription.send_cancellation_notification",
+    priority=TaskPriority.LOW,
+)
+async def send_cancellation_notification(
+    subscription_id: Annotated[uuid.UUID, LoggableField],
+) -> None:
+    session = SQLAlchemyMiddleware.get()
+    repository = SubscriptionRepository.from_session(session)
+    subscription = await repository.get_by_id(
+        subscription_id, options=repository.get_eager_options()
+    )
+    if subscription is None:
+        raise SubscriptionDoesNotExist(subscription_id)
+
+    if not subscription.canceled:
+        log.info(
+            "Subscription is no longer canceled, skipping cancellation notification",
+            subscription_id=subscription_id,
+        )
+        return
+
+    await subscription_service.send_cancellation_notification(session, subscription)
+
+
+@actor(
     actor_name="subscription.cancel_expired_trial_ended",
     priority=TaskPriority.LOW,
 )
