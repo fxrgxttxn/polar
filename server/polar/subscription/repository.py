@@ -86,6 +86,14 @@ class CatalogMigrationProductCounts(NamedTuple):
     changing: int
 
 
+class SubscriptionMRRByProductRow(NamedTuple):
+    product_id: UUID
+    product_name: str
+    currency: str
+    active_subscriptions: int
+    monthly_recurring_revenue: int
+
+
 class SubscriptionRepository(
     RepositorySortingMixin[Subscription, SubscriptionSortProperty],
     RepositorySoftDeletionIDMixin[Subscription, UUID],
@@ -644,6 +652,78 @@ class SubscriptionRepository(
             statement = statement.limit(limit)
         result = await self.session.execute(statement)
         return result.scalars().all()
+
+    async def get_mrr_by_product(
+        self,
+        auth_subject: AuthSubject[Platform | User | Organization],
+        *,
+        organization_id: Sequence[UUID] | None = None,
+    ) -> Sequence[SubscriptionMRRByProductRow]:
+        """Active subscriptions count and MRR per product and currency.
+        Trialing subscriptions count as active but don't add to the MRR."""
+        monthly_amount = case(
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.year,
+                func.round(
+                    Subscription.net_amount / (12 * Subscription.recurring_interval_count)
+                ),
+            ),
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.month,
+                func.round(
+                    Subscription.net_amount / Subscription.recurring_interval_count
+                ),
+            ),
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.week,
+                func.round(
+                    Subscription.net_amount
+                    * 52
+                    / (12 * Subscription.recurring_interval_count)
+                ),
+            ),
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.day,
+                func.round(
+                    Subscription.net_amount
+                    * 365
+                    / (12 * Subscription.recurring_interval_count)
+                ),
+            ),
+            else_=0,
+        )
+        statement = (
+            self.get_readable_statement(auth_subject)
+            .join(Product, Product.id == Subscription.product_id)
+            .where(Subscription.active)
+            .with_only_columns(
+                Product.id,
+                Product.name,
+                Subscription.currency,
+                func.count(Subscription.id),
+                func.coalesce(
+                    func.sum(monthly_amount).filter(
+                        Subscription.status != SubscriptionStatus.trialing
+                    ),
+                    0,
+                ),
+            )
+            .group_by(Product.id, Product.name, Subscription.currency)
+            .order_by(Product.name, Product.id, Subscription.currency)
+        )
+        if organization_id is not None:
+            statement = statement.where(Subscription.organization_id.in_(organization_id))
+        result = await self.session.execute(statement)
+        return [
+            SubscriptionMRRByProductRow(
+                product_id=product_id,
+                product_name=product_name,
+                currency=currency,
+                active_subscriptions=count,
+                monthly_recurring_revenue=int(mrr),
+            )
+            for product_id, product_name, currency, count, mrr in result.all()
+        ]
 
     async def count_customers_by_meters(
         self, organization_id: UUID, meter_ids: Sequence[UUID]

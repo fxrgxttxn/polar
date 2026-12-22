@@ -153,7 +153,11 @@ from polar.trial_redemption.service import trial_redemption as trial_redemption_
 from polar.webhook.service import webhook as webhook_service
 from polar.worker import enqueue_job, make_bulk_job_delay_calculator
 
-from .repository import SubscriptionRepository, SubscriptionUpdateRepository
+from .repository import (
+    SubscriptionMRRByProductRow,
+    SubscriptionRepository,
+    SubscriptionUpdateRepository,
+)
 from .schemas import (
     SubscriptionCancel,
     SubscriptionCancelPreview,
@@ -639,6 +643,18 @@ def _parse_uuid(value: str) -> uuid.UUID | None:
 
 
 class SubscriptionService:
+    async def get_mrr_by_product(
+        self,
+        session: AsyncReadSession,
+        auth_subject: AuthSubject[Platform | User | Organization],
+        *,
+        organization_id: Sequence[uuid.UUID] | None = None,
+    ) -> Sequence[SubscriptionMRRByProductRow]:
+        repository = SubscriptionRepository.from_session(session)
+        return await repository.get_mrr_by_product(
+            auth_subject, organization_id=organization_id
+        )
+
     async def list(
         self,
         session: AsyncReadSession,
