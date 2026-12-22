@@ -32,6 +32,10 @@ from polar.organization.resolver import get_payload_organization
 from polar.postgres import AsyncReadSession, AsyncSession
 from polar.product.repository import ProductRepository
 from polar.redis import Redis
+from polar.subscription.repository import (
+    ProductSubscriptionTotals,
+    SubscriptionRepository,
+)
 
 from .cache import build_cache_key, get_cached_metrics, set_cached_metrics
 from .metrics import (
@@ -192,6 +196,22 @@ class MetricsService:
         )
         await session.delete(dashboard)
         await session.flush()
+
+    async def get_product_subscription_totals(
+        self,
+        session: AsyncReadSession,
+        auth_subject: AuthSubject[Platform | User | Organization],
+        *,
+        organization_id: uuid.UUID,
+    ) -> Sequence[ProductSubscriptionTotals]:
+        await assert_organization_permission(
+            session,
+            auth_subject,
+            organization_id,
+            OrganizationPermission.analytics_read,
+        )
+        repository = SubscriptionRepository.from_session(session)
+        return await repository.get_active_totals_by_product(organization_id)
 
     async def get_metrics(
         self,
