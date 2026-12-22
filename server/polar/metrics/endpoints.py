@@ -15,6 +15,7 @@ from polar.kit.time_queries import (
     is_under_limits,
 )
 from polar.openapi import APITag, cli_api_version
+from polar.organization.schemas import OrganizationID
 from polar.postgres import (
     AsyncReadSession,
     AsyncSession,
@@ -36,6 +37,7 @@ from .schemas import (
     MetricsLimits,
     MetricsParams,
     MetricsResponse,
+    ProductSubscriptionMetrics,
 )
 from .service import metrics as metrics_service
 
@@ -212,6 +214,26 @@ async def limits(auth_subject: auth.MetricsRead) -> MetricsLimits:
             },
         }
     )
+
+
+@router.get(
+    "/organizations/{id}/products",
+    summary="Get Organization Subscription Metrics by Product",
+    response_model=list[ProductSubscriptionMetrics],
+    tags=[APITag.private],
+)
+async def get_product_subscription_metrics(
+    auth_subject: auth.MetricsRead,
+    id: OrganizationID,
+    session: AsyncReadSession = Depends(get_db_read_session),
+) -> list[ProductSubscriptionMetrics]:
+    """Get the number of active subscriptions and the monthly recurring revenue
+    of each product of an organization. Revenue is in the currency's smallest unit.
+    """
+    totals = await metrics_service.get_product_subscription_totals(
+        session, auth_subject, organization_id=id
+    )
+    return [ProductSubscriptionMetrics.model_validate(t._asdict()) for t in totals]
 
 
 @router.get(

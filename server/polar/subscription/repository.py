@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from sqlalchemy import (
     ColumnElement,
     ColumnExpressionArgument,
+    Numeric,
     Select,
     String,
     and_,
@@ -84,6 +85,13 @@ class CatalogMigrationProductCounts(NamedTuple):
     canceling: int
     switching: int
     changing: int
+
+
+class ProductSubscriptionTotals(NamedTuple):
+    product_id: UUID
+    currency: str
+    active_subscriptions: int
+    monthly_recurring_revenue: int
 
 
 class SubscriptionRepository(
@@ -644,6 +652,66 @@ class SubscriptionRepository(
             statement = statement.limit(limit)
         result = await self.session.execute(statement)
         return result.scalars().all()
+
+    async def get_active_totals_by_product(
+        self, organization_id: UUID
+    ) -> Sequence[ProductSubscriptionTotals]:
+        """Active subscription count and monthly recurring revenue per product and
+        currency.
+
+        Trialing subscriptions are counted as active but contribute no revenue, and
+        past-due ones aren't counted as recurring revenue either.
+        """
+        currency_code = func.lower(Subscription.currency)
+        net_amount = cast(Subscription.net_amount, Numeric)
+        monthly_amount = case(
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.year,
+                func.round(net_amount / (12 * Subscription.recurring_interval_count)),
+            ),
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.month,
+                func.round(net_amount / Subscription.recurring_interval_count),
+            ),
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.week,
+                func.round(
+                    net_amount * 52 / (12 * Subscription.recurring_interval_count)
+                ),
+            ),
+            (
+                Subscription.recurring_interval == SubscriptionRecurringInterval.day,
+                func.round(
+                    net_amount * 365 / (12 * Subscription.recurring_interval_count)
+                ),
+            ),
+        )
+        statement = (
+            select(
+                Subscription.product_id,
+                currency_code,
+                func.count(Subscription.id),
+                func.coalesce(
+                    func.sum(monthly_amount).filter(
+                        Subscription.status == SubscriptionStatus.active
+                    ),
+                    0,
+                ),
+            )
+            .join(Product, Product.id == Subscription.product_id)
+            .where(
+                Product.organization_id == organization_id,
+                Subscription.active,
+                ~Subscription.is_deleted,
+            )
+            .group_by(Subscription.product_id, currency_code)
+            .order_by(Subscription.product_id, currency_code)
+        )
+        result = await self.session.execute(statement)
+        return [
+            ProductSubscriptionTotals(product_id, currency, count, int(revenue))
+            for product_id, currency, count, revenue in result.tuples()
+        ]
 
     async def count_customers_by_meters(
         self, organization_id: UUID, meter_ids: Sequence[UUID]

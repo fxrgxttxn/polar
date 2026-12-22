@@ -232,3 +232,19 @@ class MetricsDashboardListParams(QuerySchema):
     organization_id: MultipleQueryFilter[OrganizationID] | None = Field(
         None, title="OrganizationID Filter", description="Filter by organization ID."
     )
+
+
+class ProductSubscriptionMetrics(Schema):
+    """Subscription metrics for one product, in one currency."""
+
+    product_id: ProductID = Field(description="The ID of the product.")
+    currency: str = Field(description="Currency code of the subscriptions.")
+    active_subscriptions: int = Field(
+        description="Number of active and trialing subscriptions."
+    )
+    monthly_recurring_revenue: int = Field(
+        description=(
+            "Monthly recurring revenue from active subscriptions, "
+            "in the currency's smallest unit."
+        )
+    )
