@@ -398,6 +398,62 @@ class TestListSubscriptions:
 
 
 @pytest.mark.anyio
+class TestGetMRRByProduct:
+    async def test_anonymous(self, client: AsyncClient) -> None:
+        response = await client.get("/v1/subscriptions/mrr-by-product")
+
+        assert response.status_code == 401
+
+    @pytest.mark.auth
+    async def test_counts_active_and_excludes_trialing_from_mrr(
+        self,
+        save_fixture: SaveFixture,
+        client: AsyncClient,
+        user_organization: UserOrganization,
+        product: Product,
+        customer: Customer,
+    ) -> None:
+        active = await create_active_subscription(
+            save_fixture, product=product, customer=customer
+        )
+        await create_subscription(
+            save_fixture,
+            product=product,
+            customer=customer,
+            status=SubscriptionStatus.trialing,
+        )
+        await create_subscription(
+            save_fixture,
+            product=product,
+            customer=customer,
+            status=SubscriptionStatus.canceled,
+            ended_at=utc_now(),
+        )
+
+        response = await client.get("/v1/subscriptions/mrr-by-product")
+
+        assert response.status_code == 200
+        json = response.json()
+        assert len(json) == 1
+        assert json[0]["product_id"] == str(product.id)
+        assert json[0]["currency"] == active.currency
+        assert json[0]["active_subscriptions"] == 2
+        assert json[0]["monthly_recurring_revenue"] == active.net_amount
+
+    @pytest.mark.auth
+    async def test_other_organization_excluded(
+        self,
+        client: AsyncClient,
+        user_organization: UserOrganization,
+        subscription_organization_second: Subscription,
+    ) -> None:
+        response = await client.get("/v1/subscriptions/mrr-by-product")
+
+        assert response.status_code == 200
+        assert response.json() == []
+
+
+@pytest.mark.anyio
 class TestCreateSubscription:
     @pytest.mark.auth
     @pytest.mark.api_version(V2026_04, V2026_10, V2027_01)

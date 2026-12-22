@@ -955,6 +955,31 @@ SubscriptionChange = Annotated[
 ]
 
 
+class SubscriptionMRRByProductParams(QuerySchema):
+    organization_id: MultipleQueryFilter[OrganizationID] | None = Field(
+        None, title="OrganizationID Filter", description="Filter by organization ID."
+    )
+
+
+class SubscriptionMRRByProduct(Schema):
+    product_id: UUID4 = Field(description="The ID of the product.")
+    product_name: str = Field(description="The name of the product.")
+    currency: str = Field(
+        description="Three-letter ISO currency code of the amounts.",
+        examples=["usd"],
+    )
+    active_subscriptions: int = Field(
+        description="Number of active subscriptions for the product.", examples=[42]
+    )
+    monthly_recurring_revenue: int = Field(
+        description=(
+            "Monthly recurring revenue in cents, from the net amount of active "
+            "subscriptions normalized to a month. Trialing subscriptions are excluded."
+        ),
+        examples=[420000],
+    )
+
+
 class SubscriptionListParams(QuerySchema):
     organization_id: MultipleQueryFilter[OrganizationID] | None = Field(
         None, title="OrganizationID Filter", description="Filter by organization ID."

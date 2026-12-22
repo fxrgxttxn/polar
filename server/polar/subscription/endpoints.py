@@ -33,6 +33,7 @@ from .export import (
     generate_csv,
     get_filename,
 )
+from .repository import SubscriptionMRRByProductRow
 from .schemas import Subscription as SubscriptionSchema
 from .schemas import (
     SubscriptionBillingIntervalUsage,
@@ -45,6 +46,8 @@ from .schemas import (
     SubscriptionCreateV2027_01,
     SubscriptionID,
     SubscriptionMeterChargePreview,
+    SubscriptionMRRByProduct,
+    SubscriptionMRRByProductParams,
     SubscriptionUpdate,
 )
 from .service import (
@@ -145,6 +148,23 @@ async def export(
             columns=filters.columns,
         ),
         get_filename(filters.started_after, filters.started_before, tzinfo),
+    )
+
+
+@router.get(
+    "/mrr-by-product",
+    summary="Get MRR By Product",
+    response_model=list[SubscriptionMRRByProduct],
+    tags=[APITag.private],
+)
+async def get_mrr_by_product(
+    auth_subject: auth.SubscriptionsRead,
+    filters: Annotated[SubscriptionMRRByProductParams, Query()],
+    session: AsyncReadSession = Depends(get_db_read_session),
+) -> Sequence[SubscriptionMRRByProductRow]:
+    """Get the number of active subscriptions and the monthly recurring revenue per product."""
+    return await subscription_service.get_mrr_by_product(
+        session, auth_subject, organization_id=filters.organization_id
     )
 
 
